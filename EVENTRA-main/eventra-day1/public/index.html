@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eventra - Book unforgettable events</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/common.css"><script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="logo" href="#/">Eventra</a>
+    <nav id="links"></nav>
+  </div>
+</header>
+<main id="app"></main>
+<footer>Eventra, college project demo. Payments on this site are simulated and no real money is collected.</footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s),KEY='eventraToken',tk=()=>localStorage.getItem(KEY);
+const esc=v=>String(v??'').replace(/[&<>\"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const inr=n=>n?'₹'+Number(n).toLocaleString('en-IN'):'Free';
+const fmt=d=>d?new Date(d+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'}):'';
+const today=new Date().toLocaleDateString('en-CA');
+let ME=null,EV=[];
+async function api(u,m='GET',b){const r=await fetch(u,{method:m,headers:{...(b?{'Content-Type':'application/json'}:{}),...(tk()?{Authorization:'Bearer '+tk()}:{})},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(r.status===401&&tk()&&u!=='/api/auth/login'){localStorage.removeItem(KEY);ME=null;nav()}if(!r.ok)throw new Error(d.error||'Something went wrong');return d}
+let tt;const toast=(m,ok=true)=>{const t=$('#toast');t.textContent=m;t.className=ok?'ok':'err';t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3200)};
+const safe=fn=>async(...a)=>{try{await fn(...a)}catch(e){toast(e.message,false)}};
+const bg=['linear-gradient(135deg,#4F46E5,#7C3AED)','linear-gradient(135deg,#3730A3,#6366F1)','linear-gradient(135deg,#6D28D9,#A78BFA)','linear-gradient(135deg,#4338CA,#818CF8)'];
+const cover=(e,extra='')=>`<div class="cover" style="background:${e.image?`url('${esc(e.image)}') center/cover`:bg[[...(e.category||e.name)].reduce((a,c)=>a+c.charCodeAt(0),0)%4]}">${e.image?'':esc((e.category||e.name).slice(0,2))}${extra}</div>`;
+const state=e=>e.date<today?['Completed','mu']:e.available<=0?['Sold out','bd']:[e.available+' left','gr'];
+const card=e=>{const[s,c]=state(e);return `<article class="card ev"><a href="#/event/${esc(e.id)}" style="text-decoration:none;color:inherit">${cover(e,`<span class="pill ${c}">${s}</span>`)}<div class="evb"><h3>${esc(e.name)}</h3><p class="m">${fmt(e.date)}</p><p class="m">${esc(e.location||e.venue)}</p><div class="row"><b>${inr(e.price)}</b><span class="m">${esc(e.category)}</span></div></div></a></article>`};
+const empty=(t,m)=>`<div class="empty"><b>${t}</b>${m}</div>`;
+const skel=()=>`<div class="grid">${'<div class="sk"></div>'.repeat(3)}</div>`;
+const dlg=$('#dlg');dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
+const open=h=>{dlg.innerHTML=h;if(!dlg.open)dlg.showModal()};
+function nav(){const l=[['#/','Home'],['#/events','Events'],['#/about','About'],['#/contact','Contact']];$('#links').innerHTML=l.map(([h,t])=>`<a href="${h}">${t}</a>`).join('')+(ME?`<a href="#/bookings">My bookings</a><a href="#/profile">Profile</a>${ME.role==='admin'?'<a href="/admin">Admin panel</a>':''}<a class="btn sm" href="#/" id="lo">Log out</a>`:`<a href="#/login">Log in</a><a class="btn sm" href="#/register">Sign up</a>`);const lo=$('#lo');if(lo)lo.onclick=()=>{localStorage.removeItem(KEY);ME=null;nav();toast('Logged out')}}
+const loadEvents=async()=>{EV=await api('/api/events')};
+const up=()=>EV.filter(e=>e.date>=today);
+const need=()=>{if(ME)return false;toast('Please log in first',false);location.hash='#/login';return true};
+const pages={
+  async home(){await loadEvents();const cats=await api('/api/categories');const f=up().filter(e=>e.available>0).slice(0,6);return `<section class="hero"><span class="hbadge">✨ Eventra — Discover, book &amp; manage events effortlessly</span><h1>Find and book events you will remember</h1><p>Weddings, concerts, conferences and college fests — discover what's happening and reserve your seats in seconds.</p><div style="display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="#/events">Browse all events</a><a class="btn s" href="#/bookings">My bookings</a></div></section><h2>Upcoming events</h2>${f.length?`<div class="grid">${f.map(card).join('')}</div>`:empty('No upcoming events','Check back soon.')}<h2>Categories</h2><div class="chips">${cats.map(c=>`<a class="chip" href="#/events?c=${encodeURIComponent(c.name)}">${esc(c.name)}</a>`).join('')}</div>`},
+  async events(q){await loadEvents();const cats=[...new Set(EV.map(e=>e.category).filter(Boolean))];const pre=new URLSearchParams(q).get('c')||'';setTimeout(()=>{const draw=()=>{const s=$('#q').value.toLowerCase(),c=$('#c').value,o=$('#o').value;let l=EV.filter(e=>(!s||(e.name+e.location+e.venue).toLowerCase().includes(s))&&(!c||e.category===c));l.sort((a,b)=>{if(o==='price')return a.price-b.price;const au=a.date>=today?0:1,bu=b.date>=today?0:1;return au!==bu?au-bu:au===0?a.date.localeCompare(b.date):b.date.localeCompare(a.date)});$('#list').innerHTML=l.length?`<div class="grid">${l.map(card).join('')}</div>`:empty('No events found','Try a different search or category.')};['q','c','o'].forEach(i=>$('#'+i).addEventListener('input',draw));draw()});return `<h1>Browse events</h1><div class="tools" style="margin-top:16px"><input id="q" placeholder="Search by name or city" aria-label="Search"><select id="c"><option value="">All categories</option>${cats.map(c=>`<option${c===pre?' selected':''}>${esc(c)}</option>`).join('')}</select><select id="o"><option value="date">Soonest first</option><option value="price">Lowest price</option></select></div><div id="list"></div>`},
+  async event(id){await loadEvents();const e=EV.find(x=>x.id===id);if(!e)return empty('Event not found','It may have been removed.');const [s,c]=state(e),can=e.date>=today&&e.available>0,max=Math.min(10,e.available);setTimeout(()=>{const t=$('#tk');if(t){const bf=$('#breakfast');const fd=$('#food');const u=()=>{const extra=(bf&&bf.checked?e.breakfastCost||0:0)+(fd&&fd.checked?e.foodCost||0:0);$('#tot').textContent=inr(t.value*(e.price+extra));};t.oninput=u;if(bf)bf.onchange=u;if(fd)fd.onchange=u;u()}});return `<a href="#/events" class="m">← All events</a><div class="detail" style="margin-top:14px"><div>${cover(e,`<span class="pill ${c}">${s}</span>`)}</div><div><h1 style="margin:20px 0 8px">${esc(e.name)}</h1><p class="m">${esc(e.category)}</p><p>${esc(e.description)||'Details coming soon.'}</p></div></div><dl class="kv"><dt>Date</dt><dd>${fmt(e.date)}</dd><dt>Time</dt><dd>${esc(e.startTime)||'-'} to ${esc(e.endTime)||'-'}</dd><dt>Venue</dt><dd>${esc(e.venue)}</dd><dt>Location</dt><dd>${esc(e.location)||'-'}</dd><dt>Seats left</dt><dd>${e.available} of ${e.cap}</dd></dl><div class="panel" style="margin:0"><h3>${inr(e.price)} <small class="m">per ticket</small></h3>${can?`<form class="f" style="margin-top:14px" id="bk" data-id="${esc(e.id)}"><label>Tickets</label><label><input type="checkbox" id="breakfast"> Breakfast</label><label><input type="checkbox" id="food"> Food</label><select id="tk">${Array.from({length:max},(_,i)=>`<option>${i+1}</option>`).join('')}</select><p>Total: <b id="tot"></b></p><button class="btn">${ME?(e.price>0?'Proceed to pay':'Book now'):'Log in to book'}</button></form>`:`<p class="m" style="margin-top:12px">${e.date<today?'This event has finished.':'This event is sold out.'}</p>`}</div>`},
+  about:()=>`<div class="panel wide"><h1>About Eventra</h1><p>Eventra helps organisers run weddings, concerts, conferences and college fests, and helps guests discover and book them in a few taps.</p><p>This is a college project built with Node.js, Express and MongoDB. Payments are simulated for demonstration.</p></div>`,
+  contact:()=>`<div class="panel wide"><h1>Contact us</h1><p>Questions about an event or a booking? Write to us and mention your booking ID.</p><p><a class="btn" href="mailto:support@eventpro.com">Email support@eventpro.com</a></p></div>`,
+  login:()=>`<div class="panel"><h1>Welcome back</h1><form class="f" style="margin-top:16px" id="login"><label>Email<input name="email" type="email" required></label><label>Password<input name="password" type="password" required></label><p class="err"></p><button class="btn">Log in</button></form><p class="m">New here? <a href="#/register">Create an account</a></p><p class="m">Demo customer (development only): customer@gmail.com / Customer@123</p></div>`,
+  register:()=>`<div class="panel"><h1>Create your account</h1><form class="f" style="margin-top:16px" id="register"><label>Full name<input name="name" required></label><label>Email<input name="email" type="email" required></label><label>Phone<input name="phone"></label><label>Password<input name="password" type="password" minlength="8" required></label><p class="m">8+ characters with letters and numbers.</p><p class="err"></p><button class="btn">Sign up</button></form></div>`,
+  async bookings(){if(!ME)return empty('Please log in','<a href="#/login">Log in</a> to see your bookings.');const l=await api('/api/bookings');return `<h1>My bookings</h1><p class="m">Cancel up to 2 days before the event. Payments are simulated.</p><div style="margin-top:16px">${l.length?l.map(b=>`<div class="card item"><div><h3>${esc(b.event)}</h3><p class="m">${fmt(b.eventDate)} · ${esc(b.venue)}</p><p class="m">${b.tickets} ticket(s) · ${inr(b.amount)} · <span class="id">${esc(b.bookingId)}</span></p></div><div class="acts"><span class="pill ${b.bookingStatus==='Confirmed'||b.bookingStatus==='Completed'?'gr':b.bookingStatus==='Pending'?'cr':'bd'}">${esc(b.bookingStatus)}</span><span class="pill ${b.paymentStatus==='Paid'?'gr':b.paymentStatus==='Pending'?'cr':'bd'}">Payment: ${esc(b.paymentStatus)}</span>${b.present?'<span class="pill gr">Present</span>':''}${b.qrToken&&b.bookingStatus!=='Cancelled'?`<button class="btn sm s" data-qr="${esc(b.qrToken)}" data-ev="${esc(b.event)}">QR Pass</button>`:''}${b.paymentStatus==='Pending'&&b.bookingStatus!=='Cancelled'?`<button class="btn sm" data-pay="${esc(b.id)}" data-amt="${b.amount}" data-code="${esc(b.bookingId)}">Pay now</button>`:''}${b.cancellable?`<button class="btn sm s" data-cancel="${esc(b.id)}">Cancel</button>`:''}</div></div>`).join(''):empty('No bookings yet','Find an event on the <a href="#/events">events page</a>.')}</div>`},
+  async profile(){if(!ME)return empty('Please log in','<a href="#/login">Log in</a> to see your profile.');const n=await api('/api/notifications');return `<h1>My profile</h1><div class="detail" style="margin-top:16px"><div class="panel wide"><form class="f" id="profile"><label>Name<input name="name" value="${esc(ME.name)}" required></label><label>Email<input value="${esc(ME.email)}" disabled></label><label>Phone<input name="phone" value="${esc(ME.phone)}"></label><label>Current password (only to change it)<input name="currentPassword" type="password"></label><label>New password<input name="newPassword" type="password"></label><p class="err"></p><button class="btn">Save changes</button></form></div></div><div class="panel wide"><h3>Notifications</h3>${n.length?n.map(x=>`<div class="note"><b>${esc(x.title)}</b><p class="m">${esc(x.message)}</p></div>`).join(''):'<p class="m">Nothing yet.</p>'}</div>`}
+};
+
+async function route(){const [path,...r]=(location.hash.slice(2)||'').split('/');const [name,qs]=[path.split('?')[0],path.split('?')[1]||''];const key=name||'home',fn=pages[key]||pages.home;$('#app').innerHTML=skel();try{const arg=key==='event'?r[0]:key==='events'?qs:undefined;$('#app').innerHTML=`<div class="page">${await fn(arg)}</div>`}catch(e){$('#app').innerHTML=empty('Something went wrong',esc(e.message))}window.scrollTo(0,0)}
+
+function qrBox(token){return token?`<div style="margin-top:14px;text-align:center"><img alt="Event QR Pass" width="160" height="160" style="border:1px solid var(--line);border-radius:12px;padding:6px;background:#fff" src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(token)}"><p class="m" style="margin-top:6px">Show this QR at entry:<br><span class="id">${esc(token)}</span></p></div>`:''}
+
+function openRzp(ord,desc,onPaid){
+  if(!window.Razorpay)return toast('Razorpay checkout failed to load',false);
+  const rzp=new window.Razorpay({
+    key:ord.key,amount:ord.amount,currency:ord.currency||'INR',
+    name:'Eventra',description:desc,order_id:ord.orderId,
+    prefill:{name:ord.user?.name||'',email:ord.user?.email||'',contact:ord.user?.phone||''},
+    theme:{color:'#4F46E5'},
+    handler:safe(onPaid),
+    modal:{ondismiss:()=>toast('Payment cancelled',false)}
+  });
+  rzp.on('payment.failed',r=>toast((r.error&&r.error.description)||'Payment failed',false));
+  rzp.open();
+}
+
+function doneDlg(b){open(`<h3>${b.paymentStatus==='Paid'?'Booking confirmed':'Booking received'}</h3><dl class="kv"><dt>Booking ID</dt><dd class="id">${esc(b.bookingId)}</dd><dt>Event</dt><dd>${esc(b.event)}</dd><dt>Date</dt><dd>${fmt(b.eventDate)}</dd><dt>Tickets</dt><dd>${b.tickets}</dd><dt>Total</dt><dd>${inr(b.amount)}</dd><dt>Status</dt><dd>${esc(b.bookingStatus)}</dd></dl>${b.bookingStatus!=='Cancelled'?qrBox(b.qrToken):''}<div class="dact"><button class="btn" id="ok">View my bookings</button></div>`);$('#ok').onclick=()=>{dlg.close();location.hash='#/bookings'};}
+
+document.addEventListener('submit',safe(async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),err=f.querySelector('.err');if(err)err.textContent='';try{if(f.id==='login'||f.id==='register'){const r=await api('/api/auth/'+f.id,'POST',d);localStorage.setItem(KEY,r.token);ME=r.user;nav();toast(f.id==='login'?'Welcome back':'Account created');if(r.user.role==='admin')location.href='/admin';else location.hash='#/events'}else if(f.id==='bk'){if(need())return;const payload={eventId:f.dataset.id,tickets:+$('#tk').value,breakfast:$('#breakfast')?$('#breakfast').checked:false,food:$('#food')?$('#food').checked:false};const ord=await api('/api/bookings/order','POST',payload);if(ord.free){const b=await api('/api/bookings','POST',payload);doneDlg(b);await loadEvents();return}openRzp(ord,ord.eventName||'Event tickets',async res=>{const b=await api('/api/bookings','POST',{...payload,...res});doneDlg(b);await loadEvents()})}else if(f.id==='profile'){ME=await api('/api/auth/me','PUT',d);toast('Profile saved');route()}}catch(x){if(err)err.textContent=x.message;else throw x}}));
+
+document.addEventListener('click',safe(async e=>{const p=e.target.closest('[data-pay]'),c=e.target.closest('[data-cancel]'),q=e.target.closest('[data-qr]');if(p){const ord=await api(`/api/bookings/${p.dataset.pay}/order`,'POST');openRzp(ord,'Booking '+(p.dataset.code||''),async res=>{const b=await api(`/api/bookings/${p.dataset.pay}/pay`,'POST',res);doneDlg(b);route()})}if(q){open(`<h3>${esc(q.dataset.ev||'Event pass')}</h3>${qrBox(q.dataset.qr)}<div class="dact"><button class="btn" id="qok">Close</button></div>`);$('#qok').onclick=()=>dlg.close()}if(c&&confirm('Cancel this booking?')){await api(`/api/bookings/${c.dataset.cancel}/cancel`,'POST');toast('Booking cancelled');route()}}));
+
+window.addEventListener('hashchange',route);
+(async()=>{if(tk()){try{ME=await api('/api/auth/me')}catch{}}nav();route()})();
+</script>
+</body>
+</html>
